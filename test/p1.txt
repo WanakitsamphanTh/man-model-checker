@@ -1,0 +1,23 @@
+ctmc
+
+Light = module
+    s: [0...2] = 0
+    n: [0...10] = 0
+    where
+        s = 0 -> [3.0] s' = 1 [1] s' = 0
+        s = 1 -> [1.5] s' = 2
+        s = 2 & n < 10-> [1] s' = 0 
+                    [0.01] s' = 2, n' = n + 1
+                    as complete
+
+light = Light
+    with s = s, n = n
+
+red = proposition s = 0
+yellow = proposition s = 1
+green = proposition s = 2
+
+rounds = rewards
+    on complete -> 1.0
+
+condA = spec P=? [F (n = 1 & green)]
