@@ -1,0 +1,51 @@
+dtmc
+
+const
+    p_sensor_fail: float = 0.05
+    p_rf_success: float = 0.85
+    max_battery: int = 10
+
+Battery = module
+    level : [0...max_battery] = max_battery
+    where
+        level > 0 -> level' = level - 1 
+                as cycle
+        level = 0 -> level' = 0
+                as cycle
+
+Microcontroller = module
+    --State: 0=Idle, 1=Read_Sensor, 2=Transmit, 3=Success_Halt, 4=System_Failure
+    state : [0...4] = 0
+    --Data: 0=invalid, 1=valid
+    data_ok : [0...1] = 0
+    observe
+        bat : [0...max_battery]
+    where
+        state=0 & bat>0 -> state'=1 
+                as cycle
+        state=1 -> [1-p_sensor_fail] state'=2, data_ok'=1
+                [p_sensor_fail] state'=2, data_ok'=0
+                as cycle
+        state=2 & data_ok=1 -> [1-p_rf_success] state'=0
+                [p_rf_success] state'=3
+                as cycle
+        state=2 & data_ok=0 -> state'=4 
+                as cycle
+        state=3 | state=4 -> state'=state
+
+
+battery = Battery with level = bat
+mic = Microcontroller with state = s, data_ok = ok, bat=bat
+
+BatteryDead = proposition
+    bat = 0
+Success = proposition
+    s = 3
+Failed = proposition
+    s = 4
+
+A = spec P=? [F BatteryDead]
+B = spec P=? [F<=5 Success]
+C = spec P=? [F (Success & BatteryDead)]
+D = spec P=? [F (!Success & BatteryDead)]
+E = spec P=? [F Failed]

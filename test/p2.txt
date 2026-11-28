@@ -1,0 +1,20 @@
+ctmc
+
+const
+    mu: float = 8.4
+    lambda: float = 3.5
+    n: int = 50
+
+Queue = module
+    x: [0...n] = 0
+    where
+        x < n -> [mu] x' = x + 1
+            as "customer arrived"
+        x > 0 -> [lambda] x' = x - 1
+            as "customer served"
+
+q = Queue(x=0) with x = x
+
+A = spec P=? [G x < 50]
+B = spec P=? [X G x > 0]
+

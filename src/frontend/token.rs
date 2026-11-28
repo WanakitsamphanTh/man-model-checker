@@ -3,6 +3,9 @@ use std::ops::Index;
 use crate::frontend::{string::StringIndex, token::{LiteralValue::Float, TokenKind::Integer}};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub struct TokenId(pub u32);
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum TokenKind {
     Eof,
 
@@ -87,6 +90,22 @@ impl Token {
             value: Some(id.0)
         }
     }
+    pub fn new_string(loc: Location, id: StringIndex) -> Self {
+        Self {
+            kind: TokenKind::StringLiteral,
+            location: loc,
+            value: Some(id.0)
+        }
+    }
+    /* `width` is the column width of the indentation, which differs from
+       the byte length in `loc` when tabs are used */
+    pub fn new_indent(loc: Location, width: u32) -> Self {
+        Self {
+            kind: TokenKind::Indent,
+            location: loc,
+            value: Some(width)
+        }
+    }
     pub fn is_literal(&self) -> bool {
         match self.kind {
             TokenKind::Integer | TokenKind::Float => true,
@@ -133,8 +152,9 @@ impl LiteralPool {
         if let Some(id) = self.arena.iter().position(|&x|x == val) {
             LiteralIndex(id as u32)
         } else {
+            let id = self.arena.len();
             self.arena.push(val);
-            LiteralIndex(self.arena.len() as u32)
+            LiteralIndex(id as u32)
         }
     }
 }

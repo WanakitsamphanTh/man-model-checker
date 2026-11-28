@@ -1,4 +1,4 @@
-use crate::frontend::{string::StringPool, token::{LiteralIndex, LiteralPool, Location, Token, TokenKind::{self, LeftParen}}};
+use crate::frontend::{string::StringPool, token::{LiteralIndex, LiteralPool, Location, Token, TokenKind::{self, LeftParen, P}}};
 
 pub struct Lexer<'a> {
     tokens: Vec<Token>,
@@ -19,9 +19,10 @@ pub struct LexerOutput {
 pub enum LexerError {
     Unimplemented,
     UnknownChar{index: usize, c: char},
-    InvalidToken(Location),
-    InvalidIndent{loc: Location, count: usize}
+    InvalidToken(Location)
 }
+
+const TAB_WIDTH: usize = 8;
 
 const KEYWORDS: &[(&'static str, TokenKind)] = &[
     ("module", TokenKind::Module),
@@ -85,33 +86,24 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 
-    pub fn take(self) -> LexerOutput {
-        LexerOutput { tokens: self.tokens, literals: self.literals, strpool: self.strpool }
+    pub fn take(mut self) -> Result<LexerOutput, IndentAnalyzerError> {
+        self.tokens = {
+            let mut analyzer: IndentAnalyzer = IndentAnalyzer::new(self.tokens);
+            analyzer.process_indent()?;
+            analyzer.take()
+        };
+        Ok(LexerOutput { tokens: self.tokens, literals: self.literals, strpool: self.strpool })
     }
 
     fn next(&mut self) -> Result<Option<Token>, LexerError> {
-        // if currently at a new line, consume all new lines
-        // otherwise, consume tabs
-        loop {
-            if self.new_line {
-                self.consume_while(|c: char| (c == '\n') || (c == '\r'));
-            } else {
-                self.consume_while(|c| (c == '\t') || (c == ' '));
-            }
-            if let Some(_) = self.consume_string_if("--") {
-                self.consume_until(|c| c == '\n');
-                self.new_line = true;
-            } else {
-                break;
-            }
-        }
-        let offset = self.cursor;
+        // at the start of a line, measure the indentation;
+        // otherwise, skip whitespace and any trailing comment
         if self.new_line {
-            if let Some(c) = self.peek() && c != ' ' {
-                self.new_line = false;
-                return Ok(Some(Token::new(TokenKind::Indent, Location::new(offset, 0))))   
-            }
+            return self.next_line_start();
         }
+        self.consume_while(|c| (c == '\t') || (c == ' '));
+        self.skip_comment();
+        let offset = self.cursor;
         if let Some(c) = self.advance() {
             match c {
                 '\r' | '\n' => {
@@ -144,7 +136,6 @@ impl<'a> Lexer<'a> {
                         },
                         '.' => {
                             if let Some(()) = self.consume_string_if("..") {
-                                self.advance();
                                 Ok(Some(Token::new(TokenKind::TripleDot, Location::new(offset, 3))))
                             } else {
                                 Err(LexerError::InvalidToken(Location::new(offset, 1)))
@@ -188,14 +179,6 @@ impl<'a> Lexer<'a> {
                             self.cursor -= c.len_utf8();
                             Ok(Some(self.parse_string_literal()?))
                         },
-                        ' ' => {
-                            let count: usize = self.consume_while(|c| c==' ') + 1;
-                            let loc = Location::new(offset, count);
-                            if count % 4 != 0 {
-                                return Err(LexerError::InvalidIndent{loc: loc, count: count})
-                            }
-                            Ok(Some(Token::new(TokenKind::Indent, loc)))
-                        },
                         _ => {
                             if c.is_digit(10) {
                                 self.cursor -= c.len_utf8();
@@ -212,6 +195,38 @@ impl<'a> Lexer<'a> {
             }
         } else {
             Ok(None)
+        }
+    }
+
+    /* Blank and comment-only lines produce no tokens. Every other line
+       starts with an `Indent` carrying its width (possibly zero), where a
+       tab counts as `TAB_WIDTH` spaces. */
+    fn next_line_start(&mut self) -> Result<Option<Token>, LexerError> {
+        loop {
+            let offset = self.cursor;
+            let len = self.consume_while(|c| (c == '\t') || (c == ' '));
+            let width = self.src[offset..self.cursor]
+                .chars()
+                .map(|c| if c == '\t' { TAB_WIDTH } else { 1 })
+                .sum::<usize>();
+            self.skip_comment();
+            match self.peek() {
+                None => return Ok(None),
+                Some('\r' | '\n') => {
+                    self.advance();
+                },
+                Some(_) => {
+                    self.new_line = false;
+                    return Ok(Some(Token::new_indent(Location::new(offset, len), width as u32)))
+                }
+            }
+        }
+    }
+
+    /* consumes a comment up to, but not including, the line break */
+    fn skip_comment(&mut self) {
+        if self.consume_string_if("--").is_some() {
+            self.consume_until(|c| (c == '\n') || (c == '\r'));
         }
     }
 
@@ -288,8 +303,16 @@ impl<'a> Lexer<'a> {
     fn parse_string_literal(&mut self) -> Result<Token, LexerError> {
         let offset = self.cursor;
         self.cursor += '"'.len_utf8();
-        let len = self.consume_until(|c| c == '"');
-        Ok(Token::new(TokenKind::StringLiteral, Location::new(offset, len)))
+        let start = self.cursor;
+        self.consume_until(|c| (c == '"') || (c == '\n') || (c == '\r'));
+        let end = self.cursor;
+        if self.consume_if(|c| c == '"').is_none() {
+            return Err(LexerError::InvalidToken(Location::new(offset, end - offset)))
+        }
+        let content = &self.src[start..end];
+        let hash = StringPool::hash_string(content);
+        let id = self.strpool.insert(content, hash);
+        Ok(Token::new_string(Location::new(offset, self.cursor - offset), id))
     }
 
     fn parse_keyword(&mut self) -> Result<Token, LexerError> {
@@ -307,12 +330,11 @@ impl<'a> Lexer<'a> {
                 .find(|(word,_)| view == *word)
                 .map(|&(_, kind)| kind)
                 .unwrap_or(TokenKind::Id);
-        let len = view.chars().count();
+        let len = view.len();
         if kind == TokenKind::Id {
-            let name = &self.src[offset..(offset+len)];
-            let hash = StringPool::hash_string(name);
-            let name_id 
-                = self.strpool.insert(name, hash);
+            let hash = StringPool::hash_string(view);
+            let name_id
+                = self.strpool.insert(view, hash);
             Ok(Token::new_id(Location::new(offset, len), name_id))
         }  else {
             Ok(Token::new(kind, Location::new(offset, len)))
@@ -333,7 +355,8 @@ impl<'a> Lexer<'a> {
 
     fn parse_integer(&mut self, start: usize) -> Result<Token, LexerError> {
         let len = self.cursor - start;
-        let ivalue = i64::from_str_radix(&self.src[start..self.cursor], 10).unwrap();
+        let ivalue = i64::from_str_radix(&self.src[start..self.cursor], 10)
+            .map_err(|_| LexerError::InvalidToken(Location::new(start, len)))?;
         let id = self.literals.insert(super::token::LiteralValue::Int(ivalue));
         Ok(Token::new_literal(TokenKind::Integer, Location::new(start, len), id))
     }
@@ -368,30 +391,56 @@ impl IndentAnalyzer {
             indent_stack: stack
         }
     }
+    /*
+        Turns raw per-line indentation into Indent/Dedent tokens. Inside an
+        open parenthesis, line breaks and indentation are dropped entirely
+        (implicit line joining), which lets any expression span several
+        lines when wrapped in `(...)`.
+    */
     pub fn process_indent(&mut self) -> Result<(), IndentAnalyzerError> {
+        let mut paren_depth: usize = 0;
         for token in &mut self.tokens {
             match token.kind {
+                TokenKind::NewLine | TokenKind::Indent if paren_depth > 0 => continue,
                 TokenKind::Indent => {
-                    let len = token.location.length;
-                    let max_indent = *self.indent_stack.last().unwrap();
-                    if len == max_indent { continue; }
-                    else if len > max_indent {
-                        self.indent_stack.push(len);
+                    // the indentation of the first line is not significant
+                    if self.results.is_empty() { continue; }
+                    let width = token.value.unwrap_or(0) as usize;
+                    if width > *self.indent_stack.last().unwrap() {
+                        self.indent_stack.push(width);
                         self.results.push(*token);
                     } else {
-                        while *self.indent_stack.last().unwrap() > len {
+                        // dedenting to a width between two levels closes the deeper one
+                        while *self.indent_stack.last().unwrap() > width {
                             self.indent_stack.pop();
                             self.results.push(Token::new(TokenKind::Dedent, token.location));
                         }
-                        if *self.indent_stack.last().unwrap() != len {
-                            return Err(IndentAnalyzerError::Unknown)
-                        }
                     }
                 }
-                _ => { self.results.push(*token); }
+                kind => {
+                    match kind {
+                        TokenKind::LeftParen => paren_depth += 1,
+                        TokenKind::RightParen => paren_depth = paren_depth.saturating_sub(1),
+                        _ => {}
+                    }
+                    self.results.push(*token);
+                }
             }
         }
+        self.close_blocks();
         Ok(())
+    }
+    /* terminates the last line and closes every block still open at the end of input */
+    fn close_blocks(&mut self) {
+        let Some(last) = self.results.last().copied() else { return };
+        let end = Location::new(last.location.offset + last.location.length, 0);
+        if last.kind != TokenKind::NewLine {
+            self.results.push(Token::new(TokenKind::NewLine, end));
+        }
+        while *self.indent_stack.last().unwrap() > 0 {
+            self.indent_stack.pop();
+            self.results.push(Token::new(TokenKind::Dedent, end));
+        }
     }
     pub fn take(self) -> Vec<Token> {
         self.results
