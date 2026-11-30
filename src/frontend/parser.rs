@@ -666,7 +666,10 @@ impl Parser {
         };
         self.consume(|token| token.kind == TokenKind::Eq)?;
         let global = if self.consume_if(|token| token.kind == TokenKind::Question).is_some() {
-            local.clone()
+            // `?` is kept as a name of its own, so the resolver can tell it
+            // apart from a binding to `local`'s own name
+            let hash = StringPool::hash_string("?");
+            Name::Text(self.ctx.strpool.insert("?", hash))
         } else {
             let name = self.consume(|token| token.kind == TokenKind::Id)?;
             Name::Text(name.get_string_id().unwrap())

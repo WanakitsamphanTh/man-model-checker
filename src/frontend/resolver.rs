@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::Bound};
+use std::{collections::{BTreeMap, HashMap}, ops::Bound};
 
 use crate::frontend::{ast::{arena::AstArena, decl::{AssignId, BindingId, BindingKind, Decl::{self, Const}, DeclId, DeclIdSpan, InitId, Instantiation, ProbQuery, RewardItem, RewardItemId, RewardTarget, SpecBody, TransitionBranchId}, expr::{Expr, ExprId}, symbol::{self, Name::{self, Resolved, Text}, Symbol, SymbolId, SymbolKind::{self, OwnedState}, SymbolTable}}, parser::{ModelType, ParserOutput}, resolver::ResolverError::TypeMismatch, string::{StringIndex, StringPool}, token::LiteralPool};
 
@@ -18,8 +18,18 @@ pub struct Resolver {
     globals: HashMap<StringIndex, SymbolId>,
     module_scopes: HashMap<DeclId, HashMap<StringIndex, SymbolId>>,
     warnings: Vec<ResolverError>,
+    shared_labels: Vec<SharedLabelWarning>,
     done: bool,
     cursor: usize,
+}
+
+/* an `as` action which several instances of one module leave unbound; they
+   all synchronise on its literal name */
+#[derive(Debug, Clone, PartialEq)]
+pub struct SharedLabelWarning {
+    pub label: StringIndex,
+    /* the names of the instances which leave it unbound */
+    pub instances: Vec<StringIndex>,
 }
 
 #[derive(Debug)]
@@ -31,7 +41,8 @@ pub struct ResolverOutput {
     pub global_decls: Vec<DeclId>,
     pub symbol_table: SymbolTable,
     pub globals: HashMap<StringIndex, SymbolId>,
-    pub module_scopes: HashMap<DeclId, HashMap<StringIndex, SymbolId>>
+    pub module_scopes: HashMap<DeclId, HashMap<StringIndex, SymbolId>>,
+    pub shared_labels: Vec<SharedLabelWarning>
 }
 
 impl Resolver {
@@ -42,6 +53,7 @@ impl Resolver {
             symbol_table: SymbolTable::new(),
             module_scopes: HashMap::new(),
             warnings: Vec::new(),
+            shared_labels: Vec::new(),
             done: false,
             cursor: 0
         }
@@ -60,7 +72,8 @@ impl Resolver {
             global_decls: self.ctx.global_decls, 
             symbol_table: self.symbol_table, 
             globals: self.globals,
-            module_scopes: self.module_scopes 
+            module_scopes: self.module_scopes,
+            shared_labels: self.shared_labels
         }, self.warnings)
     }
     
@@ -79,6 +92,7 @@ impl Resolver {
             self.register_observe_bindings();
             /* everything that is just an expression tree to resolve  */
             self.resolve_bodies();
+            self.check_label_sharing();
             self.done = true;
         }
     }
@@ -169,16 +183,12 @@ impl Resolver {
     fn register_module_scope(&mut self, module: DeclId, states: DeclIdSpan, observed: DeclIdSpan) {
         let mut scope = HashMap::<StringIndex, SymbolId>::new();
         
-        let beg = states.0.offset;
-        let end = beg + states.0.count;
-        for state_id in beg..end {
-            self.register_local_state(&mut scope, DeclId(state_id), SymbolKind::OwnedState(DeclId(state_id)));
+        for state_id in self.ctx.ast_arena[states].to_vec() {
+            self.register_local_state(&mut scope, state_id, SymbolKind::OwnedState(state_id));
         }
 
-        let beg = observed.0.offset;
-        let end = beg + observed.0.count;
-        for state_id in beg..end {
-            self.register_local_state(&mut scope, DeclId(state_id), SymbolKind::ObservedState(DeclId(state_id)));
+        for state_id in self.ctx.ast_arena[observed].to_vec() {
+            self.register_local_state(&mut scope, state_id, SymbolKind::ObservedState(state_id));
         }
 
         self.module_scopes.insert(module, scope);
@@ -241,6 +251,7 @@ impl Resolver {
                     continue
                 }
             };
+            self.ctx.ast_arena[id] = Decl::Instantiation(instance);
             let bindings = instance.bindings;
             let (beg, end) = {
                 let beg = bindings.0.offset;
@@ -255,13 +266,14 @@ impl Resolver {
 
     /* every label a module declares -- its `as` actions, plus its `label`
        tags unless `actions_only` */
-    fn declared_labels(&mut self, module: DeclId, actions_only: bool, local_text: StringIndex) -> bool {
+    fn declared_labels(&self, module: DeclId, actions_only: bool) -> Vec<StringIndex> {
         let transitions = match &self.ctx.ast_arena[module] {
             Decl::Module(module) => {
                 module.transitions
             }
-            _ => { return false; }
+            _ => { return Vec::new(); }
         };
+        let mut labels = Vec::new();
         self.ctx.ast_arena[transitions].iter()
             .flat_map(|decl| match &self.ctx.ast_arena[*decl] {
                 Decl::Transition(trans) =>
@@ -272,14 +284,64 @@ impl Resolver {
             })
             .flatten()
             .filter_map(|name| name.string_id() )
-            .find(|id| *id == local_text)
-            .is_some()
+            .for_each(|label| {
+                if !labels.contains(&label) {
+                    labels.push(label);
+                }
+            });
+        labels
+    }
+
+    /* Warns (doesn't error -- an unbound label defaulting to its own
+       literal name is legal and often exactly what's wanted between
+       *different* module templates) when the *same* module template is
+       instantiated more than once and a label it declares is left unbound
+       in two or more of those instantiations -- since an unbound label
+       shares its literal name, those instantiations will silently
+       synchronise on it. Runs after `register_own_bindings`, once every
+       binding's `kind` has settled. */
+    fn check_label_sharing(&mut self) {
+        /* ordered, so that warnings come out in the same order every run */
+        let mut by_module = BTreeMap::<DeclId, Vec<Instantiation>>::new();
+        for &id in &self.ctx.global_decls {
+            let Decl::Instantiation(instance) = self.ctx.ast_arena[id] else { continue };
+            let Resolved(module_symbol) = instance.module else { continue };
+            if let SymbolKind::Module(module_id) = self.symbol_table[module_symbol].kind {
+                by_module.entry(module_id).or_default().push(instance);
+            }
+        }
+
+        for (module_id, instances) in by_module {
+            if instances.len() < 2 {
+                continue;
+            }
+            /* only `as` actions: a `label` tag shared across instances
+               just pools their rewards, it never changes behaviour */
+            for label in self.declared_labels(module_id, true) {
+                let unbound: Vec<StringIndex> = instances.iter()
+                    .filter(|instance| {
+                        !self.ctx.ast_arena[instance.bindings].iter().any(|binding| {
+                            binding.kind == BindingKind::Action && binding.local == Text(label)
+                        })
+                    })
+                    /* instance names are already resolved by this point, so
+                       look their text up through the symbol table */
+                    .filter_map(|instance| match instance.name {
+                        Resolved(symbol) => Some(self.symbol_table[symbol].txt),
+                        Text(_) => None
+                    })
+                    .collect();
+                if unbound.len() >= 2 {
+                    self.shared_labels.push(SharedLabelWarning { label, instances: unbound });
+                }
+            }
+        }
     }
 
     fn resolve_own_or_action_binding(&mut self, id: BindingId, module_id: DeclId) {
         //let module = self.ctx.ast_arena[module_id].clone();
         let local_name = self.ctx.ast_arena[id].local.string_id().unwrap();
-        if self.declared_labels(module_id, false, local_name) {
+        if self.declared_labels(module_id, false).contains(&local_name) {
             let binding = &mut self.ctx.ast_arena[id];
             binding.kind = BindingKind::Action;
             return;
@@ -288,7 +350,7 @@ impl Resolver {
         let local_symbol = self.module_scopes.get(&module_id).and_then(|scope| scope.get(&binding.local.string_id().unwrap()));
         let local_symbol = match local_symbol {
             Some(sym) => *sym,
-            None => { return }
+            None => { self.warn(ResolverError::UnknownIdentifier); return }
         };
         let state_decl_id = match self.symbol_table[local_symbol].kind {
             SymbolKind::OwnedState(id) => id,
@@ -357,7 +419,7 @@ impl Resolver {
                             .and_then(|scope| scope.get(&string_id))
                             .map(|id| (*id, self.symbol_table[*id].kind));
                     match sym {
-                        Some((id, SymbolKind::ObservedState(_))) => init.target.resolve(id),
+                        Some((id, SymbolKind::OwnedState(_))) => init.target.resolve(id),
                         Some(_) => self.warn(ResolverError::TypeMismatch),
                         _ => self.warn(ResolverError::UnknownIdentifier)
                     }
@@ -394,7 +456,9 @@ impl Resolver {
                 (beg, end)
             };
             for i in beg..end {
-                self.resolve_observe_binding(BindingId(i), module_decl_id);
+                if self.ctx.ast_arena[BindingId(i)].kind == BindingKind::Observe {
+                    self.resolve_observe_binding(BindingId(i), module_decl_id);
+                }
             }
         }
     }
@@ -423,11 +487,11 @@ impl Resolver {
                 self.warn(ResolverError::TypeMismatch);
                 return;
             }
-            let global_sym = self.globals.get(&string_id);
-            match global_sym {
-                Some(sym_id) => {
-                    self.ctx.ast_arena[id].global.resolve(*sym_id);
-                }
+            match self.globals.get(&string_id).copied() {
+                Some(sym_id) => match self.symbol_table[sym_id].kind {
+                    SymbolKind::GlobalVar(_) => self.ctx.ast_arena[id].global.resolve(sym_id),
+                    _ => self.warn(ResolverError::TypeMismatch)
+                },
                 None => { self.warn(ResolverError::UnknownIdentifier);}
             }
         }
@@ -442,19 +506,13 @@ impl Resolver {
                 },
                 Decl::Module(m) => {
                     let m = m.clone();
-                    let (beg,end) = {
-                        let beg = m.states.0.offset;
-                        (beg, beg + m.states.0.count)
-                    };
-                    for i in beg..end {
-                        self.resolve_state_decl(DeclId(i));
+                    for span in [m.states, m.observed] {
+                        for state_id in self.ctx.ast_arena[span].to_vec() {
+                            self.resolve_state_decl(state_id);
+                        }
                     }
-                    let (beg,end) = {
-                        let beg = m.transitions.0.offset;
-                        (beg, beg + m.transitions.0.count)
-                    };
-                    for i in beg..end {
-                        self.resolve_transition_decl(DeclId(i), id);
+                    for trans_id in self.ctx.ast_arena[m.transitions].to_vec() {
+                        self.resolve_transition_decl(trans_id, id);
                     }
                 },
                 Decl::Rewards(reward) => {
@@ -489,7 +547,7 @@ impl Resolver {
                     }
                 },
                 Decl::Proposition(prop) => {
-                    self.resolve_expr(prop.body, None, true);
+                    self.resolve_expr(prop.body, None, false);
                 },
                 Decl::Instantiation(_) | Decl::State(_) | Decl::Transition(_) => {}
             }
@@ -544,8 +602,10 @@ impl Resolver {
             self.warn(ResolverError::TypeMismatch);
             return;
         }
-        if let Decl::Rewards(rewards) = &mut self.ctx.ast_arena[id] {
-            rewards.name.resolve(sym);
+        if let Decl::Spec(spec) = &mut self.ctx.ast_arena[id] {
+            if let SpecBody::Reward { structure, .. } = &mut spec.body {
+                structure.resolve(sym);
+            }
         }
     }
 
@@ -561,20 +621,15 @@ impl Resolver {
                 Some(SymbolKind::OwnedState(_)) => {
                     self.ctx.ast_arena[id].target.resolve(sym_id.cloned().unwrap());
                 },
-                Some(SymbolKind::ObservedState(_)) => {
-                    self.warn(ResolverError::InvalidAssignmentTarget);
-                    return;
-                },
                 Some(_) => {
-                    self.warn(ResolverError::TypeMismatch);
-                    return;
+                    self.warn(ResolverError::InvalidAssignmentTarget);
                 }
-                None => { 
+                None => {
                     self.warn(ResolverError::UnknownIdentifier);
-                    return;
                 }
             }
         }
+        /* the value is checked even when the target is bad */
         self.resolve_expr(value,Some(module_id), false);
     }
 
@@ -599,14 +654,16 @@ impl Resolver {
                 }
                 self.resolve_expr(left, module_decl, allow_temporal);
                 self.resolve_expr(right, module_decl, allow_temporal);
-                self.resolve_expr(bound, module_decl, allow_temporal);
+                /* the bound is a step count, never a path formula */
+                self.resolve_expr(bound, module_decl, false);
             },
             &Expr::BoundedUnary { op, operand, bound } => {
                 if !allow_temporal {
                     self.warn(ResolverError::TypeMismatch);
-                    self.resolve_expr(operand, module_decl, allow_temporal);
-                    self.resolve_expr(bound, module_decl, allow_temporal);
                 }
+                self.resolve_expr(operand, module_decl, allow_temporal);
+                /* the bound is a step count, never a path formula */
+                self.resolve_expr(bound, module_decl, false);
             },
             &Expr::Id(id) => { self.resolve_identifier(id, expr_id, module_decl); },
             Expr::Literal(_) => {}

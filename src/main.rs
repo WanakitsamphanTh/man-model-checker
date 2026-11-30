@@ -49,4 +49,14 @@ fn main() {
         println!("[Warning] {:?}", warning)
     }
 
+    for warning in &result.shared_labels {
+        let text = |id| &result.strings[result.strings[id]];
+        let label = text(warning.label);
+        let instances: Vec<&str> = warning.instances.iter().map(|&id| text(id)).collect();
+        println!(
+            "[Warning] label `{label}` is left unbound in {} instantiations of the same module ({}) -- they will all synchronise on the literal name `{label}` by default; bind it explicitly (`{label} = ?` for a private copy each, or `{label} = <name>` to share deliberately) if that isn't intended",
+            instances.len(), instances.join(", ")
+        )
+    }
+
 }
