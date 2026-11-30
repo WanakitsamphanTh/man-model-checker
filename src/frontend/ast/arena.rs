@@ -1,6 +1,6 @@
-use std::ops::Index;
+use std::ops::{Index, IndexMut};
 
-use crate::frontend::{ast::{decl::{AssignId, AssignSpan, Assignment, Binding, BindingSpan, Decl, DeclId, DeclIdSpan, InitSpan, Initialization, RewardItem, RewardItemSpan, TransitionBranch, TransitionBranchSpan, TransitionDecl}, expr::{Expr, ExprId}}, common::Span};
+use crate::frontend::{ast::{decl::{AssignId, AssignSpan, Assignment, Binding, BindingId, BindingSpan, Decl, DeclId, DeclIdSpan, InitId, InitSpan, Initialization, RewardItem, RewardItemId, RewardItemSpan, TransitionBranch, TransitionBranchId, TransitionBranchSpan, TransitionDecl}, expr::{Expr, ExprId}}, common::Span};
 
 
 #[derive(Debug)]
@@ -92,6 +92,12 @@ impl Index<ExprId> for AstArena {
     }
 }
 
+impl IndexMut<ExprId> for AstArena {
+    fn index_mut(&mut self, index: ExprId) -> &mut Self::Output {
+        &mut self.expr_arena[index.0 as usize]
+    }
+}
+
 impl Index<DeclId> for AstArena {
     type Output = Decl;
     fn index(&self, index: DeclId) -> &Self::Output {
@@ -99,10 +105,22 @@ impl Index<DeclId> for AstArena {
     }
 }
 
+impl IndexMut<DeclId> for AstArena {
+    fn index_mut(&mut self, index: DeclId) -> &mut Self::Output {
+        &mut self.decl_arena[index.0 as usize]
+    }
+}
+
 impl Index<AssignId> for AstArena {
     type Output = Assignment;
     fn index(&self, index: AssignId) -> &Self::Output {
         &self.assignments[index.0 as usize]
+    }
+}
+
+impl IndexMut<AssignId> for AstArena {
+    fn index_mut(&mut self, index: AssignId) -> &mut Self::Output {
+        &mut self.assignments[index.0 as usize]
     }
 }
 
@@ -130,6 +148,19 @@ impl Index<BindingSpan> for AstArena {
     }
 }
 
+impl Index<BindingId> for AstArena {
+    type Output = Binding;
+    fn index(&self, index: BindingId) -> &Self::Output {
+        &self.bindings[index.0 as usize]
+    }
+}
+
+impl IndexMut<BindingId> for AstArena {
+    fn index_mut(&mut self, index: BindingId) -> &mut Self::Output {
+        &mut self.bindings[index.0 as usize]
+    }
+}
+
 impl Index<InitSpan> for AstArena {
     type Output = [Initialization];
     fn index(&self, index: InitSpan) -> &Self::Output {
@@ -139,6 +170,19 @@ impl Index<InitSpan> for AstArena {
             (offset, offset + count)
         };
         self.inits.get(beg..end).unwrap()
+    }
+}
+
+impl Index<InitId> for AstArena {
+    type Output = Initialization;
+    fn index(&self, index: InitId) -> &Self::Output {
+        &self.inits[index.0 as usize]
+    }
+}
+
+impl IndexMut<InitId> for AstArena {
+    fn index_mut(&mut self, index: InitId) -> &mut Self::Output {
+        &mut self.inits[index.0 as usize]
     }
 }
 
@@ -154,6 +198,19 @@ impl Index<RewardItemSpan> for AstArena {
     }
 }
 
+impl Index<RewardItemId> for AstArena {
+    type Output = RewardItem;
+    fn index(&self, index: RewardItemId) -> &Self::Output {
+        &self.reward_items[index.0 as usize]
+    }
+}
+
+impl IndexMut<RewardItemId> for AstArena {
+    fn index_mut(&mut self, index: RewardItemId) -> &mut Self::Output {
+        &mut self.reward_items[index.0 as usize]
+    }
+}
+
 impl Index<TransitionBranchSpan> for AstArena {
     type Output = [TransitionBranch];
     fn index(&self, index: TransitionBranchSpan) -> &Self::Output {
@@ -163,6 +220,19 @@ impl Index<TransitionBranchSpan> for AstArena {
             (offset, offset + count)
         };
         self.branches.get(beg..end).unwrap()
+    }
+}
+
+impl Index<TransitionBranchId> for AstArena {
+    type Output = TransitionBranch;
+    fn index(&self, index: TransitionBranchId) -> &Self::Output {
+        &self.branches[index.0 as usize]
+    }
+}
+
+impl IndexMut<TransitionBranchId> for AstArena {
+    fn index_mut(&mut self, index: TransitionBranchId) -> &mut Self::Output {
+        &mut self.branches[index.0 as usize]
     }
 }
 

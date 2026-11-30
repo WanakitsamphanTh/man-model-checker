@@ -1,7 +1,7 @@
 use std::{hash::{DefaultHasher, Hash, Hasher}, iter, ops::{Index, IndexMut}, path::Iter, vec};
 use crate::frontend::token::Location;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct StringIndex(pub u32);
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct StringHash(pub u64);

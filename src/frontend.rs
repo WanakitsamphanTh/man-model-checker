@@ -5,4 +5,5 @@ pub mod string;
 pub mod ast;
 pub mod common;
 pub mod lower;
+pub mod resolver;
 pub mod ir;

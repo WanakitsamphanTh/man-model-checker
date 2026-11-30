@@ -1,4 +1,4 @@
-use crate::frontend::ast::symbol::SymbolId;
+use crate::frontend::ast::{expr::ExprId, symbol::SymbolId};
 
 /* a global variable's concrete, finite domain (both bounds inclusive) */
 #[derive(Debug, Clone, Copy)]

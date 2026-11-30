@@ -3,7 +3,7 @@ use std::{env, fs, io::Read, os};
 
 use frontend::token::{*};
 
-use crate::frontend::{lexer::{IndentAnalyzer, Lexer}, parser::Parser};
+use crate::frontend::{lexer::{IndentAnalyzer, Lexer}, parser::Parser, resolver::Resolver};
 
 fn main() {
     let src= {
@@ -17,6 +17,7 @@ fn main() {
     let mut lexer = Lexer::new(src.as_str());
     let _ = lexer.scan().unwrap();
     let output = lexer.take().unwrap();
+
     let (tokens, literals, strpool) =
         (&output.tokens, &output.literals, &output.strpool);
 
@@ -33,10 +34,19 @@ fn main() {
     let mut parser = Parser::new(output);
     parser.parse().unwrap();
     let result = parser.take();
+
+    let mut resolver = Resolver::new(result);
+    resolver.resolve();
+    let (result, warnings) = resolver.take();
+
     println!("model type: \n{:#?}", result.model_type);
     println!("==================================================");
     println!("global declarations: \n{:#?}", result.global_decls);
     println!("==================================================");
     println!("AST arena: \n{:#?}", result.ast_arena);
+
+    for warning in &warnings {
+        println!("[Warning] {:?}", warning)
+    }
 
 }

@@ -1,3 +1,5 @@
+use std::ops::Index;
+
 use crate::frontend::{ast::decl::DeclId, common::Span, string::{StringIndex, StringPool}};
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
@@ -18,7 +20,14 @@ impl Name {
         matches!(self, Name::Resolved{..})
     }
 
-    fn text<'a>(&self, pool: &'a StringPool) -> Option<&'a str> {
+    pub fn string_id(&self) -> Option<StringIndex> {
+        match *self {
+            Name::Text(id) => Some(id),
+            _ => None
+        }
+    }
+
+    pub fn text<'a>(&self, pool: &'a StringPool) -> Option<&'a str> {
         if let Self::Text(id) = self {
             let loc = pool[*id];
             Some(&pool[loc])
@@ -27,34 +36,58 @@ impl Name {
         }
     }
 
-    fn symbol<'a>(&self, _table: SymbolTable) -> Option<&'a Symbol> {
+    pub fn resolve(&mut self, id: SymbolId) {
+        *self = Name::Resolved(id)
+    }
+
+    pub fn symbol<'a>(&self, _table: &'a SymbolTable) -> Option<&'a Symbol> {
         panic!("Unimplemented")
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum SymbolKind {
     Const,
-    Module,
+    Module(DeclId),
     Instance,
     Spec,
-    Proposition,
-    Rewards,
-    OwnedState,
-    ObservedState,
-    GlobalVar,
+    Proposition(DeclId),
+    Rewards(DeclId),
+    OwnedState(DeclId),
+    ObservedState(DeclId),
+    GlobalVar(DeclId),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Symbol {
-    kind: SymbolKind,
-    decl: DeclId,
-    txt: StringIndex
+    pub kind: SymbolKind,
+    pub txt: StringIndex
 }
 
 #[derive(Debug)]
 pub struct SymbolTable {
     arena: Vec<Symbol>,
     storage: Vec<SymbolId>,
-    names: Vec<Name>
+}
+
+impl SymbolTable {
+    pub fn new() -> Self {
+        Self {
+            arena: Vec::new(),
+            storage: Vec::new(),
+        }
+    }
+
+    pub fn add_symbol(&mut self, sym: Symbol) -> SymbolId {
+        let id = self.arena.len();
+        self.arena.push(sym);
+        SymbolId(id as u32)
+    } 
+}
+
+impl Index<SymbolId> for SymbolTable {
+    type Output = Symbol;
+    fn index(&self, index: SymbolId) -> &Self::Output {
+        &self.arena[index.0 as usize]
+    }
 }

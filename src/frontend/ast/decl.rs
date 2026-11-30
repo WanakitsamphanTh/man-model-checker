@@ -2,9 +2,9 @@ use std::ops::Index;
 
 use crate::frontend::{ast::{expr::{BinaryOp, ExprId}, symbol::Name}, common::Span};
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct AssignId(pub u32);
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct DeclId(pub u32);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -14,10 +14,20 @@ pub struct Assignment {
 }
 
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum ValueType {
     Float, Int
 }
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
+pub struct BindingId(pub u32);
+#[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
+pub struct InitId(pub u32);
+#[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
+pub struct RewardItemId(pub u32);
+#[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
+pub struct TransitionBranchId(pub u32);
+
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct DeclIdSpan(pub Span);
@@ -33,7 +43,7 @@ pub struct TransitionBranchSpan(pub Span);
 pub struct AssignSpan(pub Span);
 
 /* =================== Constant =================== */
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ConstDecl{
     pub name: Name,
     pub value_type: ValueType,
@@ -48,7 +58,7 @@ pub struct StateRange {
     pub end: ExprId,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StateDecl{
     pub name: Name,
     pub range: StateRange,
@@ -159,7 +169,7 @@ pub enum RewardTarget {
     query (`R(name)` alone means nothing); only a probability spec may omit
     it.
 */
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SpecDecl{
     pub name: Name,
     pub query: Option<ProbQuery>,
@@ -205,7 +215,7 @@ pub struct RewardsDecl{
 }
 
 /* =================== Declaration =================== */
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Decl {
     /* global */
     Const(ConstDecl),
