@@ -5,6 +5,13 @@ pub struct TransitionRewardSpan(pub Span);
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct StateRewardSpan(pub Span);
 
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct TransitionRewardId(pub u32);
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct StateRewardId(pub u32);
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct RewardStructureId(pub u32);
+
 
 #[derive(Debug, Clone)]
 pub struct SpecIR {
@@ -17,7 +24,7 @@ pub struct SpecIR {
 pub enum SpecBodyIR {
     Path(ExprId),
     /* `structure` indexes `Ir::rewards` */
-    Reward { structure: usize, target: RewardTargetIR }
+    Reward { structure: RewardStructureId, target: RewardTargetIR }
 }
 
 #[derive(Debug, Clone)]
@@ -38,7 +45,7 @@ pub enum RewardTargetIR {
 pub struct RewardStructure {
     pub symbol: SymbolId,
     pub state: StateRewardSpan,
-    pub transition: TransitionRewardSpan
+    pub transitions: TransitionRewardSpan
 }
 
 

@@ -18,19 +18,6 @@ fn main() {
     let _ = lexer.scan().unwrap();
     let output = lexer.take().unwrap();
 
-    let (tokens, literals, strpool) =
-        (&output.tokens, &output.literals, &output.strpool);
-
-    println!("{:#?}", tokens.iter().map(|token| (token.kind, token.location)).enumerate().collect::<Vec<(usize, (TokenKind, Location))>>());
-
-    //println!("{:#?}", tokens.iter().map(|token| token.kind ).collect::<Vec<TokenKind>>());
-    //println!("{:#?}", literals);
-    //println!("{:#?}", strpool);
-
-    for string in strpool {
-        println!("interned {}", string)
-    }
-
     let mut parser = Parser::new(output);
     parser.parse().unwrap();
     let result = parser.take();
@@ -59,4 +46,18 @@ fn main() {
         )
     }
 
+    /* the lowerer needs a fully resolved AST */
+    if !warnings.is_empty() {
+        eprintln!("{} resolver error(s); not lowering", warnings.len());
+        std::process::exit(1);
+    }
+
+    let mut lowerer = crate::frontend::lower::Lowerer::new(result);
+    if let Err(err) = lowerer.lower() {
+        eprintln!("[Error] {:?}", err);
+        std::process::exit(1);
+    }
+    let lowered = lowerer.take();
+    println!("commands: {}, vars: {}, specs: {}", lowered.commands.len(), lowered.global_vars.len(), lowered.specs.len());
+    println!("{:#?}", lowered);
 }

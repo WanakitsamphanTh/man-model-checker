@@ -1,22 +1,16 @@
 use std::ops::Index;
 
-use crate::frontend::{ast::{expr::{BinaryOp, ExprId}, symbol::Name}, common::Span};
+use crate::frontend::{ast::{expr::{BinaryOp, ExprId}, symbol::{Name, SymbolId}}, common::Span, token::ValueType};
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct AssignId(pub u32);
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct DeclId(pub u32);
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Assignment {
     pub target: Name,
     pub value: ExprId
-}
-
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum ValueType {
-    Float, Int
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
@@ -123,6 +117,20 @@ pub struct Instantiation{
     pub module: Name,
     pub inits: InitSpan,
     pub bindings: BindingSpan
+}
+
+impl Instantiation {
+    pub fn find_symbol_binding<'a>(&self, bindings: &'a Vec<Binding>, sym: SymbolId) -> Option<&'a Binding> {
+        let beg = self.bindings.0.offset;
+        let end = beg + self.bindings.0.count;
+        for i in beg..end {
+            let binding = &bindings[i as usize];
+            if binding.local.symbol_id().map(|id| id == sym).unwrap_or_default() {
+                return Some(binding)
+            }
+        }
+        None
+    }
 }
 
 /* =================== Specification =================== */

@@ -1,9 +1,15 @@
-use std::process::Command;
-
-use crate::frontend::{ir::{arena::LowerArena, variable::GlobalVar}, parser::ModelType};
+use crate::frontend::{ir::{arena::LowerArena, command::Command, variable::GlobalVar}, parser::ModelType};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct InstanceId(pub u32);
+
+impl InstanceId {
+    pub fn next(&mut self) -> Self {
+        let tmp = *self;
+        self.0 += 1;
+        tmp
+    }
+}
 
 #[derive(Debug)]
 pub struct Ir {

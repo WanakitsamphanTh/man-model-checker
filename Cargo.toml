@@ -2,5 +2,11 @@
 name = "man"
 version = "0.1.0"
 edition = "2024"
+opt-level = "s"
+[profile.release]
+panic = "abort"
+
+[profile.dev]
+panic = "unwind"
 
 [dependencies]

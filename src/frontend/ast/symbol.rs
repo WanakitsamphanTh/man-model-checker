@@ -2,7 +2,7 @@ use std::ops::Index;
 
 use crate::frontend::{ast::decl::DeclId, common::Span, string::{StringIndex, StringPool}};
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Hash)]
 pub struct SymbolId(pub u32);
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct SymbolIdSpan(pub Span);
@@ -27,6 +27,13 @@ impl Name {
         }
     }
 
+    pub fn symbol_id(&self) -> Option<SymbolId> {
+        match self {
+            &Name::Resolved(sym) => Some(sym),
+            _ => None
+        }
+    }
+
     pub fn text<'a>(&self, pool: &'a StringPool) -> Option<&'a str> {
         if let Self::Text(id) = self {
             let loc = pool[*id];
@@ -40,8 +47,8 @@ impl Name {
         *self = Name::Resolved(id)
     }
 
-    pub fn symbol<'a>(&self, _table: &'a SymbolTable) -> Option<&'a Symbol> {
-        panic!("Unimplemented")
+    pub fn symbol<'a>(&self, table: &'a SymbolTable) -> Option<&'a Symbol> {
+        self.symbol_id().map(|id| &table[id])
     }
 }
 
@@ -82,6 +89,10 @@ impl SymbolTable {
         let id = self.arena.len();
         self.arena.push(sym);
         SymbolId(id as u32)
+    }
+
+    pub fn get(&self, id: SymbolId) -> Option<&Symbol> {
+        self.arena.get(id.0 as usize)
     } 
 }
 

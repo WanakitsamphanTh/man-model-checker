@@ -5,6 +5,12 @@ pub struct CommandBranchSpan(pub Span);
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct UpdateSpan(pub Span);
 
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct CommandBranchId(pub u32);
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct UpdateId(pub u32);
+
 // ======================== Command ======================
 #[derive(Debug, Clone)]
 pub struct Command {

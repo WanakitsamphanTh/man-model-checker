@@ -138,6 +138,25 @@ pub enum LiteralValue {
     Bool(bool)
 }
 
+pub enum LiteralValueType {
+    Int, Float, Bool
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum ValueType {
+    Float, Int, Bool
+}
+
+impl LiteralValue {
+    pub fn get_type(&self) -> ValueType {
+        match self {
+            &LiteralValue::Int(_) => ValueType::Int,
+            &LiteralValue::Float(_) => ValueType::Float,
+            &LiteralValue::Bool(_) => ValueType::Bool,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct LiteralPool {
     arena: Vec<LiteralValue>

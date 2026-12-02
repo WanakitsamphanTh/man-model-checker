@@ -50,6 +50,10 @@ impl AstArena {
         DeclIdSpan(span)
     }
 
+    pub fn get_branch(&mut self, id: TransitionBranchId) -> Option<&'_ TransitionBranch> {
+        self.branches.get(id.0 as usize)
+    }
+
     pub fn add_transition_branches<'a>(&mut self, branches: &'a [TransitionBranch]) -> TransitionBranchSpan {
         let off = self.branches.len();
         let count = branches.len();

@@ -1,4 +1,4 @@
-use std::{hash::{DefaultHasher, Hash, Hasher}, iter, ops::{Index, IndexMut}, path::Iter, vec};
+use std::{hash::{DefaultHasher, Hash, Hasher}, iter, ops::{Add, Index, IndexMut}, path::Iter, vec};
 use crate::frontend::token::Location;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -56,6 +56,7 @@ impl StringPool {
 
         StringIndex(string_id as u32)
     }
+
     pub fn lookup(&self, string: &str, hash: u64) -> Option<StringIndex> {
         let mut index = (hash % self.table.len() as u64) as usize;
         while let Some(ind) = self.table[index] {
